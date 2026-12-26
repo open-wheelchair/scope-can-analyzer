@@ -25,6 +25,7 @@ import os
 import sys
 import argparse
 import datetime
+import select
 
 
 parser = argparse.ArgumentParser(
@@ -41,8 +42,15 @@ parser.add_argument(
 parser.add_argument(
     "--duration",
     type=float,
-    help="Capture duration in seconds",
+    help="Maximum capture duration in seconds",
     required=True
+)
+
+parser.add_argument(
+    "--until-stopped",
+    action="store_true",
+    default=False,
+    help="Run the recording until stopped by pressing any key (or until the duration runs out)"
 )
 
 parser.add_argument(
@@ -125,11 +133,17 @@ shutdown_event = scope.read_async(extend_callback, data_points_per_callback, out
 
 countup = 0
 
+if args.until_stopped:
+    print("Recording... press any key to stop or wait for time to run out")
+
 while time.time() - start_time < time_to_sample_s + 0.5:
     scope.poll()
     if time.time() - start_time > countup:
         print(time_to_sample_s - countup)
         countup += 1
+        if select.select([sys.stdin], [], [], 0)[0]:
+            print("Stop requested")
+            break
 
 scope.stop_capture()
 print("Stopping new transfers.")
@@ -165,8 +179,8 @@ def scale_read_data_np(scope, read_data, voltage_range=1, channel=1, probe=1, of
     return data
 
 print("Rescaling...")
-scaled_ch_1 = scale_read_data_np(scope, data[0], voltage_range, probe=probe_attenuation, channel=1)
-scaled_ch_2 = scale_read_data_np(scope, data[1], voltage_range, probe=probe_attenuation, channel=2)
+scaled_ch_1 = scale_read_data_np(scope, data[0][:current_sample_idx], voltage_range, probe=probe_attenuation, channel=1)
+scaled_ch_2 = scale_read_data_np(scope, data[1][:current_sample_idx], voltage_range, probe=probe_attenuation, channel=2)
 
 print("Saving...")
 
