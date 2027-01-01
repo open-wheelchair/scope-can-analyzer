@@ -134,7 +134,7 @@ shutdown_event = scope.read_async(extend_callback, data_points_per_callback, out
 countup = 0
 
 if args.until_stopped:
-    print("Recording... press any key to stop or wait for time to run out")
+    print("Recording... press Enter to stop or wait for time to run out")
 
 while time.time() - start_time < time_to_sample_s + 0.5:
     scope.poll()
@@ -142,6 +142,7 @@ while time.time() - start_time < time_to_sample_s + 0.5:
         print(time_to_sample_s - countup)
         countup += 1
         if select.select([sys.stdin], [], [], 0)[0]:
+            sys.stdin.readline()
             print("Stop requested")
             break
 
