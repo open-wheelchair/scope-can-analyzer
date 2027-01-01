@@ -83,12 +83,35 @@ print(METADATA)
 
 selected_1, selected_2 = in_objects['scaled_ch_1'], in_objects['scaled_ch_2']
 
-print("Figuring out voltage thresholds")
-kmeans = KMeans(n_clusters=2, random_state=0).fit(selected_1.reshape(-1, 1))
-THRESHOLD_VOLTAGE= float(kmeans.cluster_centers_.max() + kmeans.cluster_centers_.min()) / 2
 
-kmeans = KMeans(n_clusters=2, random_state=0).fit((selected_1 - selected_2).reshape(-1, 1))
-THRESHOLD_VOLTAGE_DIFFERENCE = float(kmeans.cluster_centers_.max() + kmeans.cluster_centers_.min()) / 2
+for start_second in range(len(selected_1)//SAMPLE_RATE - 1):
+    start_idx = start_second*SAMPLE_RATE
+    stop_idx = start_idx + 1*SAMPLE_RATE
+    # normalize
+    start_idx = max(0, int(start_idx))
+    stop_idx = min(len(selected_1), int(stop_idx))
+
+    print("Figuring out voltage thresholds")
+    kmeans = KMeans(n_clusters=2, random_state=0).fit(selected_1[start_idx:stop_idx].reshape(-1, 1))
+    THRESHOLD_VOLTAGE= float(kmeans.cluster_centers_.max() + kmeans.cluster_centers_.min()) / 2
+    THRESHOLD_VOLTAGE_MARGIN = kmeans.cluster_centers_.max() - kmeans.cluster_centers_.min()
+    print(f'threshold {THRESHOLD_VOLTAGE:.2f}V: between {kmeans.cluster_centers_.min():.2f}V and {kmeans.cluster_centers_.max():.2f}V')
+    if THRESHOLD_VOLTAGE_MARGIN < 1:
+        print("not even 1V of absolute margin, guess this is a quiet part")
+        continue
+
+    kmeans = KMeans(n_clusters=2, random_state=0).fit((selected_1 - selected_2)[start_idx:stop_idx].reshape(-1, 1))
+    THRESHOLD_VOLTAGE_DIFFERENCE = float(kmeans.cluster_centers_.max() + kmeans.cluster_centers_.min()) / 2
+    THRESHOLD_VOLTAGE_DIFFERENCE_MARGIN = kmeans.cluster_centers_.max() - kmeans.cluster_centers_.min()
+    if THRESHOLD_VOLTAGE_DIFFERENCE_MARGIN < 0.1:
+        print("not even 0.1V of difference margin, guess this is a one-sided part")
+        continue
+
+    print(f'threshold difference {THRESHOLD_VOLTAGE_DIFFERENCE:.3f}V: between {kmeans.cluster_centers_.min():.3f}V and {kmeans.cluster_centers_.max():.3f}V')
+    break
+else:
+    print("Unable to find thresholds")
+    exit(1)
 
 print("Demodulating CAN")
 
@@ -367,7 +390,7 @@ while idx < limit:
             if should_stop:
                 state = DemodFSM.FINISH
                 if decoder.error is not None:
-                    print(f"Error at idx {idx}")
+                    print(f"Error at idx {idx}: {decoder.error}")
             else:
                 state = DemodFSM.EDGE_FIND
         else:
@@ -394,6 +417,10 @@ while idx < limit:
     idx += 1
 
 print(f'{len(packets)} packets found')
+assert len([p for p in packets if p.error is None]) > 5, "Found too few packets, something seems wrong"
+assert len([p for p in packets if p.sender == 'JSM']) > 5, "Found less than 5 JSM packets"
+assert len([p for p in packets if p.sender == 'PM']) > 5, "Found less than 5 PM packets"
+
 
 class Converter:
     def __init__(self, start_time: datetime.datetime, outfile_name: str, metadata: str):
